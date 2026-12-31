@@ -1,6 +1,11 @@
 # syntax=docker/dockerfile:1.7
-FROM python:3.12-slim AS base
-ENV PYTHONDONTWRITEBYTECODE=1 \
+# Optional mirrors (set in .env, passed by compose.yaml): IMAGE_PREFIX for Docker Hub images,
+# PIP_INDEX_URL for Python packages. Empty = the public defaults.
+ARG IMAGE_PREFIX=""
+FROM ${IMAGE_PREFIX}library/python:3.12-slim AS base
+ARG PIP_INDEX_URL=""
+ENV PIP_INDEX_URL=${PIP_INDEX_URL:-https://pypi.org/simple} \
+    PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1

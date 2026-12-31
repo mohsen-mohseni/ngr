@@ -42,7 +42,7 @@ x-backend-env: &backend-env
 
 services:
   mysql:
-    image: mysql:8.4
+    image: ${IMAGE_PREFIX:-}library/mysql:8.4
     restart: unless-stopped
     command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
     environment:
@@ -62,7 +62,12 @@ services:
     logging: *logging
 
   backend:
-    build: { context: ./apps/backend, target: "${BACKEND_TARGET:-dev}" }
+    build:
+      context: ./apps/backend
+      target: "${BACKEND_TARGET:-dev}"
+      args:
+        IMAGE_PREFIX: ${IMAGE_PREFIX:-}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-}
     image: applywithme-backend:${BACKEND_TARGET:-dev}
     restart: unless-stopped
     environment:
@@ -110,6 +115,8 @@ services:
       context: ./apps/frontend
       target: "${FRONTEND_TARGET:-dev}"
       args:
+        IMAGE_PREFIX: ${IMAGE_PREFIX:-}
+        NPM_REGISTRY: ${NPM_REGISTRY:-}
         NEXT_PUBLIC_SITE_URL: ${SITE_URL:-http://localhost}
         NEXT_PUBLIC_DEFAULT_LOCALE: fa
         API_INTERNAL_URL: http://backend:8000
@@ -131,7 +138,7 @@ services:
     logging: *logging
 
   nginx:
-    image: nginx:alpine
+    image: ${IMAGE_PREFIX:-}library/nginx:alpine
     restart: unless-stopped
     environment:
       DOMAIN: ${DOMAIN:-localhost}
@@ -147,7 +154,7 @@ services:
 
   # ---- development only (profile: dev) ----
   mailpit:
-    image: axllent/mailpit:latest
+    image: ${IMAGE_PREFIX:-}axllent/mailpit:latest
     profiles: [dev]
     restart: unless-stopped
     ports: ["127.0.0.1:8025:8025"]              # web UI showing every email the app sends
@@ -155,7 +162,7 @@ services:
 
   # ---- production only (profile: prod) ----
   certbot:
-    image: certbot/certbot:latest
+    image: ${IMAGE_PREFIX:-}certbot/certbot:latest
     profiles: [prod]
     restart: unless-stopped
     entrypoint: ["/bin/sh", "-c", "trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot --quiet; sleep 12h & wait $${!}; done"]

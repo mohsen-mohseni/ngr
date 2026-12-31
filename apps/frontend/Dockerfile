@@ -1,7 +1,12 @@
 # syntax=docker/dockerfile:1.7
 
-FROM node:22-alpine AS base
-ENV NEXT_TELEMETRY_DISABLED=1
+# Optional mirrors (set in .env, passed by compose.yaml): IMAGE_PREFIX for Docker Hub images,
+# NPM_REGISTRY for npm packages. Empty = the public defaults.
+ARG IMAGE_PREFIX=""
+FROM ${IMAGE_PREFIX}library/node:22-alpine AS base
+ARG NPM_REGISTRY=""
+ENV NEXT_TELEMETRY_DISABLED=1 \
+    NPM_CONFIG_REGISTRY=${NPM_REGISTRY:-https://registry.npmjs.org/}
 WORKDIR /app
 
 # ---- dependencies ----
