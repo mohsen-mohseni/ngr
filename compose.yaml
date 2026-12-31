@@ -12,6 +12,9 @@
 # - BACKEND_TARGET / FRONTEND_TARGET: Dockerfile stages.
 # - NGINX_CONF: dev.conf or prod.conf.
 # - APP_ENV.
+# - NETWORK_MODE=host (plus the host-mode values in .env.example): every container uses the host
+#   network and the services reach each other on 127.0.0.1. Use it when a VPN client
+#   (e.g. Cisco AnyConnect) blocks traffic to Docker's bridge networks.
 # See README.md and docs/DEPLOYMENT.md.
 name: applywithme
 
@@ -19,10 +22,14 @@ x-logging: &logging
   driver: json-file
   options: { max-size: "10m", max-file: "5" }
 
+# Empty = the project's bridge network (default); "host" = host networking.
+x-network: &network
+  network_mode: ${NETWORK_MODE:-}
+
 x-backend-env: &backend-env
   APP_ENV: ${APP_ENV:-development}
   SECRET_KEY: ${SECRET_KEY:-dev-only-secret-key-change-me-0123456789abcdef}
-  DATABASE_URL: mysql+pymysql://${MYSQL_USER:-app}:${MYSQL_PASSWORD:-app}@mysql:3306/${MYSQL_DATABASE:-app}?charset=utf8mb4
+  DATABASE_URL: mysql+pymysql://${MYSQL_USER:-app}:${MYSQL_PASSWORD:-app}@${DB_HOST:-mysql}:3306/${MYSQL_DATABASE:-app}?charset=utf8mb4
   FRONTEND_URL: ${SITE_URL:-http://localhost}
   BACKEND_PUBLIC_URL: ${SITE_URL:-http://localhost}
   CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
@@ -42,9 +49,14 @@ x-backend-env: &backend-env
 
 services:
   mysql:
+    <<: *network
     image: ${IMAGE_PREFIX:-}library/mysql:8.4
     restart: unless-stopped
-    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --bind-address=${BIND_HOST:-0.0.0.0}
+      - --mysqlx-bind-address=${BIND_HOST:-0.0.0.0}
     environment:
       MYSQL_DATABASE: ${MYSQL_DATABASE:-app}
       MYSQL_USER: ${MYSQL_USER:-app}
@@ -62,6 +74,7 @@ services:
     logging: *logging
 
   backend:
+    <<: *network
     build:
       context: ./apps/backend
       target: "${BACKEND_TARGET:-dev}"
@@ -73,6 +86,7 @@ services:
     restart: unless-stopped
     environment:
       <<: *backend-env
+      BIND_HOST: ${BIND_HOST:-0.0.0.0}
       RUN_MIGRATIONS: "true"                    # alembic upgrade head on start
       RUN_SEED: ${SEED_ON_START:-true}          # idempotent seed (admin, countries, taxonomy, pages)
     volumes: [uploads:/data/uploads, media:/data/media]
@@ -94,6 +108,7 @@ services:
     logging: *logging
 
   scheduler:
+    <<: *network
     image: applywithme-backend:${BACKEND_TARGET:-dev}
     pull_policy: never                          # built by the backend service
     restart: unless-stopped
@@ -112,6 +127,7 @@ services:
     logging: *logging
 
   frontend:
+    <<: *network
     build:
       context: ./apps/frontend
       target: "${FRONTEND_TARGET:-dev}"
@@ -121,11 +137,13 @@ services:
         NPM_REGISTRY: ${NPM_REGISTRY:-}
         NEXT_PUBLIC_SITE_URL: ${SITE_URL:-http://localhost}
         NEXT_PUBLIC_DEFAULT_LOCALE: fa
-        API_INTERNAL_URL: http://backend:8000
+        API_INTERNAL_URL: http://${BACKEND_HOST:-backend}:8000
     image: applywithme-frontend:${FRONTEND_TARGET:-dev}
     restart: unless-stopped
     environment:
-      API_INTERNAL_URL: http://backend:8000
+      API_INTERNAL_URL: http://${BACKEND_HOST:-backend}:8000
+      BIND_HOST: ${BIND_HOST:-0.0.0.0}
+      HOSTNAME: ${BIND_HOST:-0.0.0.0}           # listen address of the production server (server.js)
       NEXT_PUBLIC_SITE_URL: ${SITE_URL:-http://localhost}
       NEXT_PUBLIC_DEFAULT_LOCALE: fa
     ports: ["127.0.0.1:3000:3000"]
@@ -140,13 +158,16 @@ services:
     logging: *logging
 
   nginx:
+    <<: *network
     image: ${IMAGE_PREFIX:-}library/nginx:alpine
     restart: unless-stopped
     environment:
       DOMAIN: ${DOMAIN:-localhost}
+      BACKEND_HOST: ${BACKEND_HOST:-backend}
+      FRONTEND_HOST: ${FRONTEND_HOST:-frontend}
     ports: ["80:80", "443:443"]
     volumes:
-      # Rendered by the image's envsubst at start-up (only ${DOMAIN} is substituted).
+      # Rendered by the image's envsubst at start-up (${DOMAIN}, ${BACKEND_HOST}, ${FRONTEND_HOST}).
       - ./infrastructure/nginx/${NGINX_CONF:-dev.conf}:/etc/nginx/templates/default.conf.template:ro
       - media:/var/www/media:ro
       - certbot-www:/var/www/certbot:ro
@@ -156,14 +177,19 @@ services:
 
   # ---- development only (profile: dev) ----
   mailpit:
+    <<: *network
     image: ${IMAGE_PREFIX:-}axllent/mailpit:latest
     profiles: [dev]
     restart: unless-stopped
+    environment:
+      MP_UI_BIND_ADDR: ${BIND_HOST:-0.0.0.0}:8025
+      MP_SMTP_BIND_ADDR: ${BIND_HOST:-0.0.0.0}:1025
     ports: ["127.0.0.1:8025:8025"]              # web UI showing every email the app sends
     logging: *logging
 
   # ---- production only (profile: prod) ----
   certbot:
+    <<: *network
     image: ${IMAGE_PREFIX:-}certbot/certbot:latest
     profiles: [prod]
     restart: unless-stopped

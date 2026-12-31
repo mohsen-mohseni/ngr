@@ -32,7 +32,8 @@ COPY --chown=app:app . .
 USER app
 EXPOSE 8000
 ENTRYPOINT ["sh", "./docker-entrypoint.sh"]
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--proxy-headers"]
+# BIND_HOST: 0.0.0.0 on a bridge network; 127.0.0.1 with host networking.
+CMD ["sh", "-c", "exec uvicorn app.main:app --host \"${BIND_HOST:-0.0.0.0}\" --port 8000 --reload --proxy-headers"]
 
 FROM base AS prod
 COPY --chown=app:app app ./app
@@ -44,4 +45,4 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=4).status == 200 else 1)"
 ENTRYPOINT ["sh", "./docker-entrypoint.sh"]
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2", "--proxy-headers", "--forwarded-allow-ips", "*"]
+CMD ["sh", "-c", "exec uvicorn app.main:app --host \"${BIND_HOST:-0.0.0.0}\" --port 8000 --workers 2 --proxy-headers --forwarded-allow-ips '*'"]

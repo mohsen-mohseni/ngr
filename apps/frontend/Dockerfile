@@ -19,7 +19,7 @@ FROM deps AS dev
 ENV NODE_ENV=development
 COPY . .
 EXPOSE 3000
-CMD ["npm", "run", "dev", "--", "--hostname", "0.0.0.0"]
+CMD ["sh", "-c", "exec npm run dev -- --hostname \"${BIND_HOST:-0.0.0.0}\""]
 
 # ---- build ----
 FROM deps AS build

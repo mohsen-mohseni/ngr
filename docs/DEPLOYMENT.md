@@ -27,6 +27,8 @@ Everything runs with Docker Compose from a single file, `compose.yaml`, at the r
 | `SEED_ON_START` | `true` | `false` (seed once by hand) |
 | `COOKIE_SECURE`, `SITE_URL`, `DOMAIN` | `false`, `http://localhost`, `localhost` | `true`, `https://<domain>`, `<domain>` |
 
+**VPN clients that block Docker networks** (e.g. Cisco AnyConnect): set `NETWORK_MODE=host` together with `BIND_HOST`, `DB_HOST`, `BACKEND_HOST`, `FRONTEND_HOST` and `SMTP_HOST` set to `127.0.0.1` (see `.env.example`). Every container then uses the host network, and the services talk to each other over `127.0.0.1`.
+
 The backend container applies migrations on every start (`RUN_MIGRATIONS`), and runs the idempotent seed when `SEED_ON_START=true`.
 
 ### First run
