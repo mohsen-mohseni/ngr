@@ -173,6 +173,14 @@ services:
       - letsencrypt:/etc/letsencrypt
     logging: *logging
 
+# Fixed subnet: Docker does not need to allocate one from its default pools, which can run out
+# ("all predefined address pools have been fully subnetted"). Change DOCKER_SUBNET in .env if it clashes.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${DOCKER_SUBNET:-172.31.250.0/24}
+
 volumes:
   mysql-data:
   uploads:
