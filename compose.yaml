@@ -1,0 +1,172 @@
+# The single Docker Compose file for every environment.
+#
+# Development (default .env values):
+#   cp .env.example .env
+#   docker compose up --build --watch     # hot reload: code changes sync into the containers
+#
+# Production (same file; set the "production" block in .env):
+#   docker compose up -d --build
+#
+# The mode is chosen in .env:
+# - COMPOSE_PROFILES: dev adds mailpit; prod adds certbot.
+# - BACKEND_TARGET / FRONTEND_TARGET: Dockerfile stages.
+# - NGINX_CONF: dev.conf or prod.conf.
+# - APP_ENV.
+# See README.md and docs/DEPLOYMENT.md.
+name: applywithme
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
+x-backend-env: &backend-env
+  APP_ENV: ${APP_ENV:-development}
+  SECRET_KEY: ${SECRET_KEY:-dev-only-secret-key-change-me-0123456789abcdef}
+  DATABASE_URL: mysql+pymysql://${MYSQL_USER:-app}:${MYSQL_PASSWORD:-app}@mysql:3306/${MYSQL_DATABASE:-app}?charset=utf8mb4
+  FRONTEND_URL: ${SITE_URL:-http://localhost}
+  BACKEND_PUBLIC_URL: ${SITE_URL:-http://localhost}
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+  COOKIE_SECURE: ${COOKIE_SECURE:-false}
+  SMTP_HOST: ${SMTP_HOST:-mailpit}
+  SMTP_PORT: ${SMTP_PORT:-1025}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_FROM: ${SMTP_FROM:-ApplyWithMe <no-reply@localhost>}
+  SMTP_TLS: ${SMTP_TLS:-false}
+  ZARINPAL_MERCHANT_ID: ${ZARINPAL_MERCHANT_ID:-}
+  ZARINPAL_SANDBOX: ${ZARINPAL_SANDBOX:-true}
+  UPLOAD_DIR: /data/uploads
+  MEDIA_DIR: /data/media
+  FIRST_ADMIN_EMAIL: ${FIRST_ADMIN_EMAIL:-admin@example.com}
+  FIRST_ADMIN_PASSWORD: ${FIRST_ADMIN_PASSWORD:-change-me-please-123}
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-app}
+      MYSQL_USER: ${MYSQL_USER:-app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-app}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+    ports: ["127.0.0.1:${MYSQL_HOST_PORT:-3306}:3306"]   # host access for DB tools; never public
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./infrastructure/docker/mysql:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    logging: *logging
+
+  backend:
+    build: { context: ./apps/backend, target: "${BACKEND_TARGET:-dev}" }
+    image: applywithme-backend:${BACKEND_TARGET:-dev}
+    restart: unless-stopped
+    environment:
+      <<: *backend-env
+      RUN_MIGRATIONS: "true"                    # alembic upgrade head on start
+      RUN_SEED: ${SEED_ON_START:-true}          # idempotent seed (admin, countries, taxonomy, pages)
+    volumes: [uploads:/data/uploads, media:/data/media]
+    ports: ["127.0.0.1:8000:8000"]              # direct API access (docs at /api/docs in development)
+    depends_on:
+      mysql: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 40s
+      retries: 10
+    develop:
+      watch:
+        - { action: sync, path: ./apps/backend/app, target: /app/app }
+        - { action: sync, path: ./apps/backend/alembic, target: /app/alembic }
+        - { action: sync, path: ./apps/backend/tests, target: /app/tests }
+        - { action: rebuild, path: ./apps/backend/pyproject.toml }
+    logging: *logging
+
+  scheduler:
+    image: applywithme-backend:${BACKEND_TARGET:-dev}
+    pull_policy: never                          # built by the backend service
+    restart: unless-stopped
+    command: ["python", "-m", "app.jobs", "loop"]
+    environment:
+      <<: *backend-env
+      RUN_MIGRATIONS: "false"
+      RUN_SEED: "false"
+      JOBS_INTERVAL_SECONDS: ${JOBS_INTERVAL_SECONDS:-300}
+    volumes: [uploads:/data/uploads, media:/data/media]
+    depends_on:
+      backend: { condition: service_healthy }
+    develop:
+      watch:
+        - { action: sync+restart, path: ./apps/backend/app, target: /app/app }
+    logging: *logging
+
+  frontend:
+    build:
+      context: ./apps/frontend
+      target: "${FRONTEND_TARGET:-dev}"
+      args:
+        NEXT_PUBLIC_SITE_URL: ${SITE_URL:-http://localhost}
+        NEXT_PUBLIC_DEFAULT_LOCALE: fa
+        API_INTERNAL_URL: http://backend:8000
+    image: applywithme-frontend:${FRONTEND_TARGET:-dev}
+    restart: unless-stopped
+    environment:
+      API_INTERNAL_URL: http://backend:8000
+      NEXT_PUBLIC_SITE_URL: ${SITE_URL:-http://localhost}
+      NEXT_PUBLIC_DEFAULT_LOCALE: fa
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: [backend]
+    develop:
+      watch:
+        - { action: sync, path: ./apps/frontend/src, target: /app/src }
+        - { action: sync, path: ./apps/frontend/messages, target: /app/messages }
+        - { action: sync, path: ./apps/frontend/public, target: /app/public }
+        - { action: rebuild, path: ./apps/frontend/package.json }
+        - { action: rebuild, path: ./apps/frontend/next.config.ts }
+    logging: *logging
+
+  nginx:
+    image: nginx:alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    ports: ["80:80", "443:443"]
+    volumes:
+      # Rendered by the image's envsubst at start-up (only ${DOMAIN} is substituted).
+      - ./infrastructure/nginx/${NGINX_CONF:-dev.conf}:/etc/nginx/templates/default.conf.template:ro
+      - media:/var/www/media:ro
+      - certbot-www:/var/www/certbot:ro
+      - letsencrypt:/etc/letsencrypt:ro
+    depends_on: [backend, frontend]
+    logging: *logging
+
+  # ---- development only (profile: dev) ----
+  mailpit:
+    image: axllent/mailpit:latest
+    profiles: [dev]
+    restart: unless-stopped
+    ports: ["127.0.0.1:8025:8025"]              # web UI showing every email the app sends
+    logging: *logging
+
+  # ---- production only (profile: prod) ----
+  certbot:
+    image: certbot/certbot:latest
+    profiles: [prod]
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c", "trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot --quiet; sleep 12h & wait $${!}; done"]
+    volumes:
+      - certbot-www:/var/www/certbot
+      - letsencrypt:/etc/letsencrypt
+    logging: *logging
+
+volumes:
+  mysql-data:
+  uploads:
+  media:
+  certbot-www:
+  letsencrypt:

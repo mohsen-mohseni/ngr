@@ -1,0 +1,77 @@
+@import 'tailwindcss';
+@plugin '@tailwindcss/typography';
+
+@theme {
+  --color-navy-50: #eef2f8;
+  --color-navy-100: #d9e1ee;
+  --color-navy-200: #b3c2dc;
+  --color-navy-300: #8299c1;
+  --color-navy-400: #5371a5;
+  --color-navy-500: #3a578b;
+  --color-navy-600: #2c4573;
+  --color-navy-700: #223760;
+  --color-navy-800: #1a2b4c;
+  --color-navy-900: #121f38;
+  --color-navy-950: #0a1324;
+
+  --color-gold-50: #fbf7ec;
+  --color-gold-100: #f5ebcd;
+  --color-gold-200: #ebd59b;
+  --color-gold-300: #dfbd69;
+  --color-gold-400: #d4a845;
+  --color-gold-500: #c3922e;
+  --color-gold-600: #a77624;
+  --color-gold-700: #865b20;
+  --color-gold-800: #6f4a20;
+  --color-gold-900: #5e3f1f;
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+  }
+
+  html[lang='fa'] {
+    --font-sans: var(--font-vazirmatn), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    @apply bg-slate-50 text-slate-900 antialiased;
+  }
+
+  /* Persian body text reads better with a slightly taller line height. */
+  html[lang='fa'] body {
+    line-height: 1.8;
+  }
+
+  :focus-visible {
+    outline-color: var(--color-navy-600);
+  }
+
+  /* Numbers, emails and URLs embedded in RTL text keep their own direction. */
+  input[type='email'],
+  input[type='url'],
+  input[type='tel'] {
+    direction: ltr;
+    text-align: start;
+  }
+  html[dir='rtl'] input[type='email'],
+  html[dir='rtl'] input[type='url'],
+  html[dir='rtl'] input[type='tel'] {
+    text-align: right;
+  }
+}
+
+@utility container-page {
+  margin-inline: auto;
+  width: 100%;
+  max-width: 80rem;
+  padding-inline: 1rem;
+  @media (width >= 40rem) {
+    padding-inline: 1.5rem;
+  }
+}
