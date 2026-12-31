@@ -1,0 +1,22 @@
+name: compose
+
+on:
+  pull_request:
+    paths: ["compose.yaml", ".env.example", "infrastructure/**", ".github/workflows/compose.yml"]
+  push:
+    branches: [main]
+    paths: ["compose.yaml", ".env.example", "infrastructure/**", ".github/workflows/compose.yml"]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate development configuration
+        run: cp .env.example .env && docker compose config --quiet
+      - name: Validate production configuration
+        run: |
+          COMPOSE_PROFILES=prod APP_ENV=production BACKEND_TARGET=prod FRONTEND_TARGET=runner \
+          NGINX_CONF=prod.conf DOMAIN=example.com docker compose config --quiet
+      - name: Lint shell scripts
+        run: shellcheck scripts/*.sh apps/backend/docker-entrypoint.sh
