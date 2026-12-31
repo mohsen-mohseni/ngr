@@ -65,6 +65,7 @@ services:
     build:
       context: ./apps/backend
       target: "${BACKEND_TARGET:-dev}"
+      network: host                             # builds use the host resolver (works with VPN / local DNS)
       args:
         IMAGE_PREFIX: ${IMAGE_PREFIX:-}
         PIP_INDEX_URL: ${PIP_INDEX_URL:-}
@@ -114,6 +115,7 @@ services:
     build:
       context: ./apps/frontend
       target: "${FRONTEND_TARGET:-dev}"
+      network: host                             # builds use the host resolver (works with VPN / local DNS)
       args:
         IMAGE_PREFIX: ${IMAGE_PREFIX:-}
         NPM_REGISTRY: ${NPM_REGISTRY:-}
